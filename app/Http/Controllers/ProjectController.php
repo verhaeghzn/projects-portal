@@ -6,12 +6,12 @@ use App\Helpers\SamlHelper;
 use App\Models\Division;
 use App\Models\Group;
 use App\Models\Project;
+use App\Models\ProjectSearchLog;
 use App\Models\ProjectSupervisor;
 use App\Models\Section;
 use App\Models\User;
 use App\Services\ProjectSmartSearchService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 
 class ProjectController extends Controller
 {
@@ -126,48 +126,52 @@ class ProjectController extends Controller
 
             $candidates = (clone $query)->with([
                 'types',
+                'tags',
                 'organization',
                 'supervisorLinks.supervisor.group.section',
             ])->get();
 
-            $rateKey = 'ai-project-search:'.$request->ip();
-            $interpreted = RateLimiter::attempt(
-                $rateKey,
-                20,
-                fn () => $smartSearch->interpret(
-                    $searchQuery,
-                    $selectedDivision,
-                    $selectedThesisType,
-                    $candidates,
-                    [
-                        'type' => $type,
-                        'section' => $sectionSlug,
-                        'supervisor' => $supervisorSlug,
-                        'group' => $groupId,
-                    ],
-                ),
-                60
+            $searchStartedAt = hrtime(true);
+            $interpreted = $smartSearch->interpret(
+                $searchQuery,
+                $selectedDivision,
+                $selectedThesisType,
+                $candidates,
+                [
+                    'type' => $type,
+                    'section' => $sectionSlug,
+                    'supervisor' => $supervisorSlug,
+                    'group' => $groupId,
+                ],
+                'ai-project-search:'.$request->ip(),
             );
 
-            if ($interpreted === false) {
-                $smartSearchError = 'Too many smart searches from your network. Please wait a minute and try again.';
-            } else {
-                $smartSearchSummary = $interpreted['summary'];
-                $smartSearchError = $interpreted['error'];
-                $smartSearchDebug = $interpreted['debug'];
-                $smartSearchCriteria = $interpreted['criteria'];
-                if ($interpreted['criteria'] !== null) {
-                    $smartSearch->applyToQuery($query, $interpreted['criteria']);
-                }
+            $smartSearchSummary = $interpreted['summary'];
+            $smartSearchError = $interpreted['error'];
+            $smartSearchDebug = $interpreted['debug'];
+            $smartSearchCriteria = $interpreted['criteria'];
+            if ($interpreted['criteria'] !== null) {
+                $smartSearch->applyToQuery($query, $interpreted['criteria']);
             }
-        }
 
-        $projects = $shouldLoadProjects
-            ? $query->orderByRaw('COALESCE(random_ranking, 999999)')->get()
-            : collect();
+            $projects = $query->orderByRaw('COALESCE(random_ranking, 999999)')->get();
+            if ($smartSearchCriteria !== null && ! $smartSearchCriteria->isEmpty()) {
+                $projects = $smartSearch->orderProjects($projects, $smartSearchCriteria);
+            }
 
-        if ($smartSearchCriteria !== null && ! $smartSearchCriteria->isEmpty()) {
-            $projects = $smartSearch->orderProjects($projects, $smartSearchCriteria);
+            ProjectSearchLog::query()->create([
+                'query' => $searchQuery,
+                'thesis_type' => $selectedThesisType,
+                'division_slug' => $selectedDivision['slug'] ?? null,
+                'result_count' => $projects->count(),
+                'duration_ms' => (int) round((hrtime(true) - $searchStartedAt) / 1_000_000),
+                'used_semantic' => (bool) ($interpreted['used_semantic'] ?? false),
+                'created_at' => now(),
+            ]);
+        } else {
+            $projects = $shouldLoadProjects
+                ? $query->orderByRaw('COALESCE(random_ranking, 999999)')->get()
+                : collect();
         }
 
         $sections = collect();

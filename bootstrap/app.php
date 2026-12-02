@@ -25,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('avatars:resize')->dailyAt('01:00');
         $schedule->command('projects:randomize-rankings')->dailyAt('02:00');
         $schedule->command('projects:generate-search-summaries')->dailyAt('03:00');
+        $schedule->command('projects:index --limit=25')
+            ->everyTenMinutes()
+            ->withoutOverlapping();
     })
     ->withExceptions(function (Exceptions $exceptions) {
         \Spatie\LaravelFlare\Facades\Flare::handles($exceptions);

@@ -1,0 +1,17 @@
+[
+  {
+    "query": "EBSD",
+    "type": "master_thesis",
+    "expected_title_fragments": ["EBSD"]
+  },
+  {
+    "query": "robotic manipulation",
+    "type": "master_thesis",
+    "expected_title_fragments": ["Robotic Manipulation"]
+  },
+  {
+    "query": "I like programming and want hands-on lab work",
+    "type": "master_thesis",
+    "expected_title_fragments": []
+  }
+]

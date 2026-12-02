@@ -15,6 +15,10 @@ pest()->extend(Tests\TestCase::class)
     ->use(Illuminate\Foundation\Testing\RefreshDatabase::class)
     ->in('Feature');
 
+pest()->extend(Tests\TestCase::class)
+    ->use(Illuminate\Foundation\Testing\RefreshDatabase::class)
+    ->in('Unit/Services', 'Unit/Support');
+
 /*
 |--------------------------------------------------------------------------
 | Expectations
@@ -42,4 +46,4 @@ expect()->extend('toBeOne', function () {
 */
 
 // Load test helpers
-require_once __DIR__ . '/Helpers/TestHelpers.php';
+require_once __DIR__.'/Helpers/TestHelpers.php';

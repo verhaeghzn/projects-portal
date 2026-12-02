@@ -57,11 +57,12 @@
                                     <p class="text-sm sm:text-base text-amber-800 leading-relaxed" role="status">
                                         {{ $smartSearchError }}
                                     </p>
-                                @elseif (!empty($smartSearchSummary))
-                                    <p class="text-sm sm:text-base text-gray-800 leading-relaxed" role="status">
+                                @endif
+                                @if (!empty($smartSearchSummary))
+                                    <p class="text-sm sm:text-base text-gray-800 leading-relaxed {{ !empty($smartSearchError) ? 'mt-2' : '' }}" role="status">
                                         {{ $smartSearchSummary }}
                                     </p>
-                                @else
+                                @elseif (empty($smartSearchError))
                                     <p class="text-sm sm:text-base text-gray-500 leading-relaxed" role="status">
                                         Searching for matching projects…
                                     </p>
@@ -87,28 +88,26 @@
                                 Developer debug
                             </summary>
                             <div class="border-t border-dashed border-gray-300 px-4 py-3 space-y-4 text-xs font-mono leading-relaxed overflow-x-auto">
-                                <div>
-                                    <p class="font-sans font-semibold text-gray-600 mb-1">Model</p>
-                                    <p class="text-gray-800">{{ $smartSearchDebug['model'] }}</p>
-                                </div>
-                                <div>
-                                    <p class="font-sans font-semibold text-gray-600 mb-1">Instructions (system)</p>
-                                    <pre class="whitespace-pre-wrap break-words text-gray-800">{{ $smartSearchDebug['instructions'] }}</pre>
-                                </div>
-                                <div>
-                                    <p class="font-sans font-semibold text-gray-600 mb-1">User message (projects + query)</p>
-                                    <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug['user_message'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
-                                </div>
-                                @if (!empty($smartSearchDebug['structured_response']))
+                                @if (!empty($smartSearchDebug['embedding_model']))
                                     <div>
-                                        <p class="font-sans font-semibold text-gray-600 mb-1">Structured response (raw)</p>
-                                        <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug['structured_response'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                                        <p class="font-sans font-semibold text-gray-600 mb-1">Embedding model</p>
+                                        <p class="text-gray-800">{{ $smartSearchDebug['embedding_model'] }} ({{ $smartSearchDebug['embedding_dimensions'] ?? '?' }}d)</p>
                                     </div>
+                                    <div>
+                                        <p class="font-sans font-semibold text-gray-600 mb-1">Fused project IDs</p>
+                                        <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug['fused_ids'] ?? [], JSON_PRETTY_PRINT) }}</pre>
+                                    </div>
+                                    <div>
+                                        <p class="font-sans font-semibold text-gray-600 mb-1">Keyword ranks</p>
+                                        <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug['keyword_ranks'] ?? [], JSON_PRETTY_PRINT) }}</pre>
+                                    </div>
+                                    <div>
+                                        <p class="font-sans font-semibold text-gray-600 mb-1">Semantic ranks</p>
+                                        <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug['semantic_ranks'] ?? [], JSON_PRETTY_PRINT) }}</pre>
+                                    </div>
+                                @else
+                                    <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
                                 @endif
-                                <div>
-                                    <p class="font-sans font-semibold text-gray-600 mb-1">Applied criteria (after validation)</p>
-                                    <pre class="whitespace-pre-wrap break-words text-gray-800">{{ json_encode($smartSearchDebug['applied_criteria'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
-                                </div>
                             </div>
                         </details>
                     @endif

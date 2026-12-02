@@ -146,6 +146,14 @@ return [
         'tag_suggestion_model' => env('AI_PROJECT_TAG_SUGGESTION_MODEL', env('AI_PROJECT_SEARCH_SUMMARY_MODEL', 'gpt-4o-mini')),
         'cache_enabled' => env('AI_PROJECT_SEARCH_CACHE_ENABLED', true),
         'cache_ttl' => (int) env('AI_PROJECT_SEARCH_CACHE_TTL', 21600),
+        'embedding_model' => env('AI_EMBEDDING_MODEL', 'text-embedding-3-small'),
+        'embedding_dimensions' => (int) env('AI_EMBEDDING_DIMENSIONS', 1536),
+        'embedding_batch_size' => (int) env('AI_EMBEDDING_BATCH_SIZE', 10),
+        'embedding_query_timeout' => (int) env('AI_EMBEDDING_QUERY_TIMEOUT', 8),
+        'embedding_index_timeout' => (int) env('AI_EMBEDDING_INDEX_TIMEOUT', 30),
+        'semantic_top_k' => (int) env('AI_PROJECT_SEARCH_SEMANTIC_TOP_K', 40),
+        'rrf_k' => (int) env('AI_PROJECT_SEARCH_RRF_K', 60),
+        'search_log_retention_days' => (int) env('AI_PROJECT_SEARCH_LOG_RETENTION_DAYS', 120),
     ],
 
 ];

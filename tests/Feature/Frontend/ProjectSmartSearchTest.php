@@ -1,12 +1,11 @@
 <?php
 
-use App\Ai\Agents\ProjectSearchInterpreter;
-use App\Models\Group;
 use App\Models\Project;
-use App\Models\ProjectSupervisor;
+use App\Models\ProjectEmbedding;
+use App\Models\ProjectSearchLog;
 use App\Models\ProjectType;
-use App\Models\User;
-use Laravel\Ai\Prompts\AgentPrompt;
+use App\Support\ProjectSearchDocument;
+use Laravel\Ai\Embeddings;
 
 beforeEach(function () {
     seedTestData();
@@ -18,8 +17,86 @@ function attachThesisType($project, string $slug = 'master_thesis'): void
     $project->types()->sync([$type->id]);
 }
 
-test('smart search filters projects using project ids from faked interpreter', function () {
+function storeCurrentEmbedding(Project $project, array $vector): void
+{
+    $project->loadMissing('tags');
+
+    ProjectEmbedding::query()->updateOrCreate(
+        ['project_id' => $project->id],
+        [
+            'source_hash' => ProjectSearchDocument::hash($project),
+            'model' => config('ai.project_search.embedding_model', 'text-embedding-3-small'),
+            'dimensions' => (int) config('ai.project_search.embedding_dimensions', 1536),
+            'embedding' => $vector,
+            'embedded_at' => now(),
+            'attempts' => 0,
+            'last_error' => null,
+            'failed_at' => null,
+        ],
+    );
+}
+
+test('keyword search returns every project whose title contains robotic manipulation', function () {
     createSupervisor();
+
+    $matches = [];
+    for ($i = 1; $i <= 6; $i++) {
+        $project = createProject([
+            'name' => "Robotic Manipulation task {$i}",
+            'short_description' => 'Robot arm work',
+            'richtext_content' => '<p>Contact-rich manipulation.</p>',
+            'is_published' => true,
+        ]);
+        attachThesisType($project);
+        $matches[] = $project;
+    }
+
+    $other = createProject([
+        'name' => 'Steel fatigue study',
+        'short_description' => 'Metal experiments',
+        'richtext_content' => '<p>Experimental fatigue testing.</p>',
+        'is_published' => true,
+    ]);
+    attachThesisType($other);
+
+    Embeddings::fake(function () {
+        throw new RuntimeException('Skip semantic for keyword-floor assertion');
+    });
+
+    $response = $this->get('/projects?q='.rawurlencode('robotic manipulation').'&type=master_thesis');
+
+    $response->assertStatus(200);
+    foreach ($matches as $project) {
+        $response->assertSee($project->name, false);
+    }
+    $response->assertDontSee('Steel fatigue study', false);
+    $response->assertSee('Found 6 projects', false);
+});
+
+test('semantic neighbor appears for paraphrase while unrelated project does not', function () {
+    createSupervisor();
+
+    $dimensions = 8;
+    $queryVector = array_fill(0, $dimensions, 0.0);
+    $queryVector[0] = 1.0;
+    $nearVector = array_fill(0, $dimensions, 0.0);
+    $nearVector[0] = 0.95;
+    $nearVector[1] = 0.05;
+    $farVector = array_fill(0, $dimensions, 0.0);
+    $farVector[1] = 1.0;
+
+    config([
+        'ai.project_search.embedding_dimensions' => $dimensions,
+    ]);
+
+    $grasping = createProject([
+        'name' => 'Bimanual grasping policies',
+        'short_description' => 'Learning contact-rich grasps',
+        'richtext_content' => '<p>Dual-arm grasping without the word manipulation.</p>',
+        'is_published' => true,
+    ]);
+    attachThesisType($grasping);
+    storeCurrentEmbedding($grasping, $nearVector);
 
     $steel = createProject([
         'name' => 'Steel fatigue study',
@@ -28,119 +105,82 @@ test('smart search filters projects using project ids from faked interpreter', f
         'is_published' => true,
     ]);
     attachThesisType($steel);
+    storeCurrentEmbedding($steel, $farVector);
 
-    $other = createProject([
-        'name' => 'Polymer synthesis',
-        'short_description' => 'Organic materials only',
-        'richtext_content' => '<p>Organic chemistry synthesis project.</p>',
-        'is_published' => true,
+    Embeddings::fake([
+        [$queryVector],
     ]);
-    attachThesisType($other);
 
-    ProjectSearchInterpreter::fake([[
-        'matches' => [[
-            'project_id' => $steel->id,
-            'reason' => 'Focuses on experimental fatigue testing of steel specimens.',
-        ]],
-        'summary_for_user' => 'Searching for steel-related projects.',
-    ]]);
-
-    $response = $this->get('/projects?q='.rawurlencode('projects about steel').'&type=master_thesis');
+    $response = $this->get('/projects?q='.rawurlencode('robotic manipulation').'&type=master_thesis');
 
     $response->assertStatus(200);
-    $response->assertSee('Steel fatigue study', false);
-    $response->assertDontSee('Polymer synthesis', false);
-    $response->assertSee('Searching for steel-related projects.', false);
-
-    ProjectSearchInterpreter::assertPrompted(fn (AgentPrompt $p) => str_contains($p->prompt, 'user_query')
-        && str_contains($p->prompt, 'Steel fatigue study'));
+    $response->assertSee('Bimanual grasping policies', false);
+    $response->assertDontSee('Steel fatigue study', false);
 });
 
-test('smart search returns multiple projects from faked interpreter', function () {
-    $supervisorA = createSupervisor(['name' => 'Supervisor Alpha']);
-    $supervisorB = createSupervisor(['name' => 'Supervisor Beta']);
+test('newly published keyword match appears before embedding exists', function () {
+    createSupervisor();
 
-    $projectA = createProject([
-        'name' => 'Alpha supervised project',
-        'project_owner_id' => $supervisorA->id,
-        'is_published' => true,
-    ]);
-    $projectA->supervisorLinks()->delete();
-    ProjectSupervisor::create([
-        'project_id' => $projectA->id,
-        'supervisor_type' => User::class,
-        'supervisor_id' => $supervisorA->id,
-        'order_rank' => 1,
-    ]);
-    attachThesisType($projectA);
-
-    $projectB = createProject([
-        'name' => 'Beta supervised project',
-        'project_owner_id' => $supervisorB->id,
-        'is_published' => true,
-    ]);
-    $projectB->supervisorLinks()->delete();
-    ProjectSupervisor::create([
-        'project_id' => $projectB->id,
-        'supervisor_type' => User::class,
-        'supervisor_id' => $supervisorB->id,
-        'order_rank' => 1,
-    ]);
-    attachThesisType($projectB);
-
-    $unrelated = createProject([
-        'name' => 'Someone else project',
-        'is_published' => true,
-    ]);
-    attachThesisType($unrelated);
-
-    ProjectSearchInterpreter::fake([[
-        'matches' => [
-            ['project_id' => $projectA->id, 'reason' => 'Supervised by Supervisor Alpha.'],
-            ['project_id' => $projectB->id, 'reason' => 'Supervised by Supervisor Beta.'],
-        ],
-        'summary_for_user' => 'Either supervisor A or B.',
-    ]]);
-
-    $response = $this->get('/projects?q='.rawurlencode('either supervisor').'&type=master_thesis');
-
-    $response->assertStatus(200);
-    $response->assertSee('Alpha supervised project', false);
-    $response->assertSee('Beta supervised project', false);
-    $response->assertDontSee('Someone else project', false);
-});
-
-test('unknown project ids from interpreter are ignored', function () {
-    $real = createSupervisor();
     $project = createProject([
-        'name' => 'Listed under real supervisor',
-        'project_owner_id' => $real->id,
+        'name' => 'EBSD of dual-phase steel',
+        'short_description' => 'Electron backscatter diffraction',
+        'richtext_content' => '<p>Map crystallographic orientation with EBSD.</p>',
         'is_published' => true,
-    ]);
-    $project->supervisorLinks()->delete();
-    ProjectSupervisor::create([
-        'project_id' => $project->id,
-        'supervisor_type' => User::class,
-        'supervisor_id' => $real->id,
-        'order_rank' => 1,
     ]);
     attachThesisType($project);
 
-    ProjectSearchInterpreter::fake([[
-        'matches' => [[
-            'project_id' => 999999,
-            'reason' => 'Should be ignored.',
-        ]],
-        'summary_for_user' => 'Ignored bad id.',
-    ]]);
+    Embeddings::fake(function () {
+        throw new RuntimeException('Provider unavailable');
+    });
 
-    $response = $this->get('/projects?q=1&type=master_thesis');
+    $response = $this->get('/projects?q=EBSD&type=master_thesis');
 
     $response->assertStatus(200);
-    $response->assertDontSee('Listed under real supervisor', false);
+    $response->assertSee('EBSD of dual-phase steel', false);
+    $response->assertSee('Semantic search is temporarily unavailable', false);
+
+    expect(ProjectSearchLog::query()->where('query', 'EBSD')->exists())->toBeTrue();
 });
 
-test('smart search scopes candidates to bachelor thesis type from navigation', function () {
+test('unpublished and taken projects never appear in search results', function () {
+    createSupervisor();
+
+    $visible = createProject([
+        'name' => 'Available robotics project',
+        'short_description' => 'Robotics work',
+        'is_published' => true,
+    ]);
+    attachThesisType($visible);
+
+    $draft = createProject([
+        'name' => 'Draft robotics project',
+        'short_description' => 'Robotics work',
+        'is_published' => false,
+    ]);
+    attachThesisType($draft);
+
+    $taken = createProject([
+        'name' => 'Taken robotics project',
+        'short_description' => 'Robotics work',
+        'student_name' => 'Ada Lovelace',
+        'student_email' => 'ada@example.test',
+        'is_published' => true,
+    ]);
+    attachThesisType($taken);
+
+    Embeddings::fake([
+        [Embeddings::fakeEmbedding(8)],
+    ]);
+
+    $response = $this->get('/projects?q=robotics&type=master_thesis');
+
+    $response->assertStatus(200);
+    $response->assertSee('Available robotics project', false);
+    $response->assertDontSee('Draft robotics project', false);
+    $response->assertDontSee('Taken robotics project', false);
+});
+
+test('search scopes candidates to bachelor thesis type', function () {
     createSupervisor();
 
     $bachelor = createProject([
@@ -157,60 +197,93 @@ test('smart search scopes candidates to bachelor thesis type from navigation', f
     ]);
     attachThesisType($master, 'master_thesis');
 
-    ProjectSearchInterpreter::fake([[
-        'matches' => [[
-            'project_id' => $bachelor->id,
-            'reason' => 'Undergraduate 3D printing project.',
-        ]],
-        'summary_for_user' => 'Bachelor 3D printing projects.',
-    ]]);
+    Embeddings::fake([
+        [Embeddings::fakeEmbedding(8)],
+    ]);
 
     $response = $this->get('/projects?q='.rawurlencode('3D printing').'&type=bachelor_thesis');
 
     $response->assertStatus(200);
     $response->assertSee('Bachelor additive manufacturing', false);
     $response->assertDontSee('Master additive manufacturing', false);
-
-    ProjectSearchInterpreter::assertPrompted(fn (AgentPrompt $p) => str_contains($p->prompt, 'bachelor_thesis')
-        && ! str_contains($p->prompt, 'Master additive manufacturing'));
 });
 
-test('smart search supplements nature inspired experimental matches the llm may miss', function () {
-    $supervisor = createSupervisor(['name' => 'Tommaso Magrini', 'slug' => 'tommaso-magrini']);
-    $group = createGroup(['name' => 'Group Magrini']);
-    $supervisor->update(['group_id' => $group->id]);
+test('AI token matches as a whole word in titles', function () {
+    createSupervisor();
 
-    Group::whereKey($group->id)->update([
-        'search_summary' => 'Group Magrini focuses on bioinspired composites and nature-inspired architected materials with experimental testing.',
-    ]);
-
-    $bioProject = createProject([
-        'name' => 'SLA Printing of Glass-Reinforced Composites',
-        'short_description' => 'Design and additive manufacturing of bioinspired high-performance composites using SLA.',
-        'richtext_content' => '<p>Experimental mechanical testing and fracture characterization.</p>',
+    $ai = createProject([
+        'name' => 'AI for soft robotics',
+        'short_description' => 'Learning controllers',
         'is_published' => true,
-        'project_owner_id' => $supervisor->id,
     ]);
-    $bioProject->supervisorLinks()->delete();
-    ProjectSupervisor::create([
-        'project_id' => $bioProject->id,
-        'supervisor_type' => User::class,
-        'supervisor_id' => $supervisor->id,
-        'order_rank' => 1,
+    attachThesisType($ai);
+
+    $other = createProject([
+        'name' => 'Fairness in materials testing',
+        'short_description' => 'Contains AI inside a longer word? No',
+        'richtext_content' => '<p>Said.</p>',
+        'is_published' => true,
     ]);
-    attachThesisType($bioProject);
+    attachThesisType($other);
 
-    Project::whereKey($bioProject->id)->update([
-        'search_summary' => 'This project uses SLA additive manufacturing and experimental mechanical testing of high-performance composites.',
-    ]);
+    Embeddings::fake(function () {
+        throw new RuntimeException('Skip semantic');
+    });
 
-    ProjectSearchInterpreter::fake([[
-        'matches' => [],
-        'summary_for_user' => 'No matches found.',
-    ]]);
-
-    $response = $this->get('/projects?q='.rawurlencode('Experiments with nature inspired materials').'&type=master_thesis');
+    $response = $this->get('/projects?q=AI&type=master_thesis');
 
     $response->assertStatus(200);
-    $response->assertSee('SLA Printing of Glass-Reinforced Composites', false);
+    $response->assertSee('AI for soft robotics', false);
+});
+
+test('provider failure still returns keyword hits', function () {
+    createSupervisor();
+
+    $project = createProject([
+        'name' => 'Soft robotics valve design',
+        'short_description' => 'Hands-on lab work',
+        'is_published' => true,
+    ]);
+    attachThesisType($project);
+
+    Embeddings::fake(function () {
+        throw new RuntimeException('OpenAI timeout');
+    });
+
+    $response = $this->get('/projects?q=robotics&type=master_thesis');
+
+    $response->assertStatus(200);
+    $response->assertSee('Soft robotics valve design', false);
+    $response->assertSee('Semantic search is temporarily unavailable', false);
+});
+
+test('matching project past the old catalog cut is still returned by keywords', function () {
+    createSupervisor();
+
+    for ($i = 0; $i < 5; $i++) {
+        $filler = createProject([
+            'name' => "Filler materials project {$i}",
+            'short_description' => 'Unrelated filler',
+            'is_published' => true,
+        ]);
+        attachThesisType($filler);
+    }
+
+    $match = createProject([
+        'name' => 'Late robotic manipulation catalogue entry',
+        'short_description' => 'Should still be found',
+        'is_published' => true,
+    ]);
+    attachThesisType($match);
+
+    config(['ai.project_search.max_projects' => 3]);
+
+    Embeddings::fake(function () {
+        throw new RuntimeException('Skip semantic');
+    });
+
+    $response = $this->get('/projects?q='.rawurlencode('robotic manipulation').'&type=master_thesis');
+
+    $response->assertStatus(200);
+    $response->assertSee('Late robotic manipulation catalogue entry', false);
 });
