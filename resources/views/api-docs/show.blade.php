@@ -2,6 +2,28 @@
 
 @section('title', 'Projects API')
 
+@push('head')
+<style>
+    .api-docs-code {
+        background-color: var(--color-gray-900);
+        color: var(--color-gray-100);
+    }
+
+    .api-docs-code-copyable {
+        padding-right: 5.5rem;
+    }
+
+    .api-docs-copy {
+        background-color: rgb(255 255 255 / 0.1);
+        color: #fff;
+    }
+
+    .api-docs-copy:hover {
+        background-color: rgb(255 255 255 / 0.2);
+    }
+</style>
+@endpush
+
 @section('content')
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
     <div class="max-w-3xl mb-8 sm:mb-10">
@@ -33,7 +55,7 @@
                 <p class="text-gray-700 mb-4">
                     Each token identifies one machine user. Send it as a bearer token. Administrators create, rotate, and revoke tokens in the admin panel.
                 </p>
-                <pre class="overflow-x-auto rounded-lg bg-gray-900 text-gray-100 text-sm p-4"><code>Authorization: Bearer YOUR_TOKEN</code></pre>
+                <pre class="api-docs-code overflow-x-auto rounded-lg text-sm p-4"><code>Authorization: Bearer YOUR_TOKEN</code></pre>
             </section>
 
             <section id="list-projects" class="scroll-mt-6">
@@ -49,15 +71,15 @@
                     <code class="ml-2 text-sm break-all">{{ $endpoint }}</code>
                 </p>
                 <div class="relative">
-                    <pre id="curl-example" class="overflow-x-auto rounded-lg bg-gray-900 text-gray-100 text-sm p-4 pr-20"><code>{!! e($curl) !!}</code></pre>
-                    <button type="button" class="absolute top-3 right-3 rounded-md bg-white/10 px-2 py-1 text-xs text-white hover:bg-white/20" data-copy-target="curl-example">Copy</button>
+                    <pre id="curl-example" class="api-docs-code api-docs-code-copyable overflow-x-auto rounded-lg text-sm p-4"><code>{!! e($curl) !!}</code></pre>
+                    <button type="button" class="api-docs-copy absolute top-3 right-3 rounded-md px-2 py-1 text-xs" data-copy-target="curl-example">Copy</button>
                 </div>
             </section>
 
             <section id="example" class="scroll-mt-6">
                 <h2 class="text-2xl font-heading text-tue-black mb-3">Example</h2>
                 <p class="text-gray-700 mb-4">A successful response is <code class="text-sm bg-gray-100 px-1 rounded">200</code> with this shape. The project below is illustrative.</p>
-                <pre class="overflow-x-auto rounded-lg bg-gray-900 text-gray-100 text-sm p-4"><code>{!! e($exampleJson) !!}</code></pre>
+                <pre class="api-docs-code overflow-x-auto rounded-lg text-sm p-4"><code>{!! e($exampleJson) !!}</code></pre>
             </section>
 
             <section id="fields" class="scroll-mt-6">
