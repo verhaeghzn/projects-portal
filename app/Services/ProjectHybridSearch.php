@@ -8,6 +8,7 @@ use App\Models\ProjectEmbedding;
 use App\Models\TagCategory;
 use App\Models\User;
 use App\Support\ProjectSearchDocument;
+use App\Support\SupervisorQueryMatcher;
 use Illuminate\Support\Collection;
 
 class ProjectHybridSearch
@@ -20,6 +21,7 @@ class ProjectHybridSearch
 
     public function __construct(
         private ProjectEmbeddingService $embeddingService,
+        private SupervisorQueryMatcher $supervisorMatcher,
     ) {}
 
     /**
@@ -48,19 +50,34 @@ class ProjectHybridSearch
             ];
         }
 
-        $keywordRanks = $this->keywordRanks($trimmed, $candidates);
+        $supervisorMatch = $this->supervisorMatcher->match($trimmed, $candidates);
+        $searchPool = $candidates;
+        $rankingQuery = $trimmed;
+
+        if ($supervisorMatch['matched']) {
+            $matchedIds = array_fill_keys($supervisorMatch['project_ids'], true);
+            $searchPool = $candidates
+                ->filter(fn (Project $project) => isset($matchedIds[(int) $project->id]))
+                ->values();
+            $rankingQuery = $supervisorMatch['leftover_query'];
+        }
+
+        $keywordRanks = [];
         $semanticRanks = [];
         $usedSemantic = false;
         $error = null;
-        $queryVector = null;
 
-        if ($allowSemantic) {
-            $queryVector = $this->embeddingService->embedQuery($trimmed);
-            if ($queryVector === null) {
-                $error = 'Semantic search is temporarily unavailable. Showing keyword matches.';
-            } else {
-                $semanticRanks = $this->semanticRanks($queryVector, $candidates);
-                $usedSemantic = $semanticRanks !== [];
+        if ($rankingQuery !== '') {
+            $keywordRanks = $this->keywordRanks($rankingQuery, $searchPool);
+
+            if ($allowSemantic) {
+                $queryVector = $this->embeddingService->embedQuery($rankingQuery);
+                if ($queryVector === null) {
+                    $error = 'Semantic search is temporarily unavailable. Showing keyword matches.';
+                } else {
+                    $semanticRanks = $this->semanticRanks($queryVector, $searchPool);
+                    $usedSemantic = $semanticRanks !== [];
+                }
             }
         }
 
@@ -71,7 +88,19 @@ class ProjectHybridSearch
             usort($fusedIds, fn (int $a, int $b) => $keywordRanks[$b] <=> $keywordRanks[$a]);
         }
 
-        $summary = $this->summaryForCount(count($fusedIds), $trimmed);
+        if ($supervisorMatch['matched']) {
+            $ordered = array_fill_keys($fusedIds, true);
+            foreach ($supervisorMatch['project_ids'] as $projectId) {
+                if (! isset($ordered[$projectId])) {
+                    $fusedIds[] = $projectId;
+                    $ordered[$projectId] = true;
+                }
+            }
+        }
+
+        $summary = $supervisorMatch['matched']
+            ? $this->summaryForSupervisorMatch(count($fusedIds), $supervisorMatch['supervisor_names'])
+            : $this->summaryForCount(count($fusedIds), $trimmed);
 
         $criteria = new SmartSearchCriteria(
             projectIds: $fusedIds,
@@ -86,6 +115,11 @@ class ProjectHybridSearch
                 'keyword_ranks' => $keywordRanks,
                 'semantic_ranks' => $semanticRanks,
                 'fused_ids' => $fusedIds,
+                'supervisor_match' => $supervisorMatch['matched'] ? [
+                    'names' => $supervisorMatch['supervisor_names'],
+                    'project_ids' => $supervisorMatch['project_ids'],
+                    'leftover_query' => $supervisorMatch['leftover_query'],
+                ] : null,
                 'embedding_model' => $this->embeddingService->configuredModel(),
                 'embedding_dimensions' => $this->embeddingService->configuredDimensions(),
             ] : null,
@@ -243,7 +277,13 @@ class ProjectHybridSearch
 
         $sections = [];
         $groups = [];
+        $supervisorNames = [];
         foreach ($project->supervisorLinks as $link) {
+            $supervisorName = trim((string) $link->name);
+            if ($supervisorName !== '') {
+                $supervisorNames[] = $supervisorName;
+            }
+
             if ($link->supervisor_type !== User::class || ! $link->supervisor?->group) {
                 continue;
             }
@@ -255,6 +295,7 @@ class ProjectHybridSearch
         }
         $sectionText = mb_strtolower(implode(' ', array_unique($sections)));
         $groupText = mb_strtolower(implode(' ', array_unique($groups)));
+        $supervisorText = mb_strtolower(implode(' ', array_unique($supervisorNames)));
 
         $score = 0.0;
         $matchedAny = false;
@@ -263,6 +304,9 @@ class ProjectHybridSearch
             $tokenScore = 0.0;
             if ($this->containsToken($title, $token)) {
                 $tokenScore = max($tokenScore, 5.0);
+            }
+            if ($this->containsToken($supervisorText, $token)) {
+                $tokenScore = max($tokenScore, 4.0);
             }
             if ($this->containsToken($short, $token) || $this->containsToken($body, $token)) {
                 $tokenScore = max($tokenScore, 2.0);
@@ -333,5 +377,46 @@ class ProjectHybridSearch
         }
 
         return 'Found '.$count.' projects matching “'.$query.'”.';
+    }
+
+    /**
+     * @param  list<string>  $names
+     */
+    public function summaryForSupervisorMatch(int $count, array $names): string
+    {
+        $label = $this->formatSupervisorNames($names);
+
+        if ($count === 0) {
+            return 'No available projects supervised by '.$label.'.';
+        }
+
+        if ($count === 1) {
+            return 'Showing 1 project supervised by '.$label.'.';
+        }
+
+        return 'Showing '.$count.' projects supervised by '.$label.'.';
+    }
+
+    /**
+     * @param  list<string>  $names
+     */
+    private function formatSupervisorNames(array $names): string
+    {
+        $names = array_values(array_filter($names, fn (string $name) => $name !== ''));
+        if ($names === []) {
+            return 'the matched supervisor';
+        }
+
+        if (count($names) === 1) {
+            return $names[0];
+        }
+
+        if (count($names) === 2) {
+            return $names[0].' or '.$names[1];
+        }
+
+        $last = array_pop($names);
+
+        return implode(', ', $names).', or '.$last;
     }
 }

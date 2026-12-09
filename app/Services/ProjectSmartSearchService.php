@@ -154,7 +154,7 @@ class ProjectSmartSearchService
         );
 
         $payload = json_encode([
-            'v' => 2,
+            'v' => 3,
             'q' => mb_strtolower($query),
             'thesis_type' => $thesisType ?? 'master_thesis',
             'division' => $divisionKey,

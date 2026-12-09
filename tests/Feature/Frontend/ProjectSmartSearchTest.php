@@ -3,7 +3,9 @@
 use App\Models\Project;
 use App\Models\ProjectEmbedding;
 use App\Models\ProjectSearchLog;
+use App\Models\ProjectSupervisor;
 use App\Models\ProjectType;
+use App\Models\User;
 use App\Support\ProjectSearchDocument;
 use Laravel\Ai\Embeddings;
 
@@ -286,4 +288,93 @@ test('matching project past the old catalog cut is still returned by keywords', 
 
     $response->assertStatus(200);
     $response->assertSee('Late robotic manipulation catalogue entry', false);
+});
+
+function assignInternalSupervisor(Project $project, User $supervisor): Project
+{
+    $project->supervisorLinks()->delete();
+    ProjectSupervisor::create([
+        'project_id' => $project->id,
+        'supervisor_type' => User::class,
+        'supervisor_id' => $supervisor->id,
+        'order_rank' => 1,
+    ]);
+
+    return $project->fresh(['supervisorLinks.supervisor', 'tags']);
+}
+
+test('supervised by name returns only that supervisors projects despite by noise', function () {
+    $bart = createSupervisor(['name' => 'Bart Verhaegh']);
+    $other = createSupervisor(['name' => 'Johan Hoefnagels']);
+
+    $bartProject = createProject([
+        'name' => 'Nature inspired membranes',
+        'short_description' => 'Experimental soft matter',
+        'richtext_content' => '<p>Lab study without the word by.</p>',
+        'project_owner_id' => $bart->id,
+        'is_published' => true,
+    ]);
+    attachThesisType($bartProject);
+    assignInternalSupervisor($bartProject, $bart);
+
+    $noise = createProject([
+        'name' => 'Steel fatigue by bending',
+        'short_description' => 'Metal specimens prepared by lab technicians',
+        'richtext_content' => '<p>Specimens are prepared by polishing and etching.</p>',
+        'project_owner_id' => $other->id,
+        'is_published' => true,
+    ]);
+    attachThesisType($noise);
+    assignInternalSupervisor($noise, $other);
+    storeCurrentEmbedding($noise, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]);
+
+    Embeddings::fake(function () {
+        throw new RuntimeException('Semantic should be skipped for pure supervisor queries');
+    });
+
+    $response = $this->get('/projects?q='.rawurlencode('Supervised by Bart Verhaegh').'&type=master_thesis');
+
+    $response->assertStatus(200);
+    $response->assertSee('Nature inspired membranes', false);
+    $response->assertDontSee('Steel fatigue by bending', false);
+    $response->assertSee('Showing 1 project supervised by Bart Verhaegh', false);
+});
+
+test('topic leftover after supervisor name reorders but keeps all matched projects', function () {
+    $bart = createSupervisor(['name' => 'Bart Verhaegh']);
+
+    $fatigue = createProject([
+        'name' => 'Fatigue of architected lattices',
+        'short_description' => 'Cyclic loading experiments',
+        'richtext_content' => '<p>Fatigue crack growth in lattices.</p>',
+        'project_owner_id' => $bart->id,
+        'is_published' => true,
+    ]);
+    attachThesisType($fatigue);
+    assignInternalSupervisor($fatigue, $bart);
+
+    $optics = createProject([
+        'name' => 'Optical characterisation of gels',
+        'short_description' => 'Imaging soft materials',
+        'richtext_content' => '<p>No cyclic loading here.</p>',
+        'project_owner_id' => $bart->id,
+        'is_published' => true,
+    ]);
+    attachThesisType($optics);
+    assignInternalSupervisor($optics, $bart);
+
+    Embeddings::fake(function () {
+        throw new RuntimeException('Skip semantic for keyword ordering assertion');
+    });
+
+    $response = $this->get('/projects?q='.rawurlencode('Bart Verhaegh fatigue').'&type=master_thesis');
+
+    $response->assertStatus(200);
+    $response->assertSee('Fatigue of architected lattices', false);
+    $response->assertSee('Optical characterisation of gels', false);
+    $response->assertSee('Showing 2 projects supervised by Bart Verhaegh', false);
+
+    $html = $response->getContent();
+    expect(strpos($html, 'Fatigue of architected lattices'))
+        ->toBeLessThan(strpos($html, 'Optical characterisation of gels'));
 });
