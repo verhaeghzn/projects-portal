@@ -105,7 +105,7 @@
                             <tr>
                                 <td class="px-4 py-3 font-mono text-xs">url</td>
                                 <td class="px-4 py-3">string</td>
-                                <td class="px-4 py-3">Public project page on this portal.</td>
+                                <td class="px-4 py-3">Project page on this portal. Unless the project is published publicly, the page asks visitors to sign in with their TU/e account first.</td>
                             </tr>
                             <tr>
                                 <td class="px-4 py-3 font-mono text-xs">title</td>
@@ -119,8 +119,8 @@
                             </tr>
                             <tr>
                                 <td class="px-4 py-3 font-mono text-xs">description</td>
-                                <td class="px-4 py-3">string</td>
-                                <td class="px-4 py-3">Full project text, as plain text.</td>
+                                <td class="px-4 py-3">string or null</td>
+                                <td class="px-4 py-3">Full project text, as plain text. Null when the project has no full text; use <span class="font-mono text-xs">summary</span> in that case.</td>
                             </tr>
                             <tr>
                                 <td class="px-4 py-3 font-mono text-xs">type</td>

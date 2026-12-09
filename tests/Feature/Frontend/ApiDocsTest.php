@@ -10,5 +10,7 @@ test('api docs are public and show the projects contract', function () {
         ->assertSee('master_thesis', false)
         ->assertSee('methods', false)
         ->assertSee('Numerical', false)
+        ->assertSee('Null when the project has no full text', false)
+        ->assertSee('sign in with their TU/e account', false)
         ->assertSee('Unauthorized', false);
 });
