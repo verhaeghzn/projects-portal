@@ -6,11 +6,18 @@ use App\Auth\Guards\StudentsGuard;
 use App\Auth\Providers\StudentsProvider;
 use App\Listeners\ActivateUserOnWebLogin;
 use App\Listeners\ConnectPendingSurfId;
+use App\Models\ApiClient;
 use App\Models\Division;
+use App\Models\Project;
+use App\Models\ProjectSupervisor;
+use App\Support\ProjectsApiCache;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -56,5 +63,21 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::share('divisions', Schema::hasTable('divisions') ? Division::orderBy('name')->get() : collect());
+
+        Auth::viaRequest('api-client', function (Request $request): ?ApiClient {
+            return ApiClient::findByPlainToken((string) $request->bearerToken());
+        });
+
+        RateLimiter::for('projects-api', function (Request $request) {
+            $bearer = (string) $request->bearerToken();
+            $key = $bearer !== '' ? 'token:'.hash('sha256', $bearer) : 'ip:'.$request->ip();
+
+            return Limit::perMinute(60)->by($key);
+        });
+
+        Project::saved(fn () => ProjectsApiCache::forget());
+        Project::deleted(fn () => ProjectsApiCache::forget());
+        ProjectSupervisor::saved(fn () => ProjectsApiCache::forget());
+        ProjectSupervisor::deleted(fn () => ProjectsApiCache::forget());
     }
 }

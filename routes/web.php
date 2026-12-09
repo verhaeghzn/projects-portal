@@ -1,6 +1,7 @@
 <?php
 
 use App\Helpers\SamlHelper;
+use App\Http\Controllers\ApiDocsController;
 use App\Http\Controllers\Auth\SamlController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\OnboardingController;
@@ -26,6 +27,9 @@ Route::get('/saml/metadata', [SamlController::class, 'metadata'])->name('saml.me
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
+
+// Public reference for the machine-to-machine projects API. Not behind SAML.
+Route::get('/api-docs', ApiDocsController::class)->name('api.docs');
 
 Route::get('/projects/past', [ProjectController::class, 'past'])->name('projects.past');
 Route::get('/projects/past/feed.rss', PublicPastProjectsRssFeedController::class)->name('projects.past.feed');

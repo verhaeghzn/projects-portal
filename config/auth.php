@@ -44,6 +44,10 @@ return [
             'driver' => 'students',
             'provider' => 'students',
         ],
+        'api' => [
+            'driver' => 'api-client',
+            'provider' => 'api-clients',
+        ],
     ],
 
     /*
@@ -71,6 +75,11 @@ return [
 
         'students' => [
             'driver' => 'students',
+        ],
+
+        'api-clients' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\ApiClient::class,
         ],
 
         // 'users' => [
