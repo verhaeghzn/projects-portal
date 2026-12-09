@@ -14,6 +14,9 @@
     }
 
     .api-docs-copy {
+        position: absolute;
+        top: 0.75rem;
+        right: 0.75rem;
         background-color: rgb(255 255 255 / 0.1);
         color: #fff;
     }
